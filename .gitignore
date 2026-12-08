@@ -1,0 +1,18 @@
+# Secrets
+.env
+
+# Airflow runtime files
+logs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Generated data
+*.csv
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
