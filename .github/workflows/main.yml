@@ -48,7 +48,7 @@ jobs:
       - name: Pull images (with retries)
         run: |
           for i in 1 2 3; do
-            docker compose pull && exit 0
+            docker compose pull --ignore-buildable && exit 0
             echo "Pull failed (attempt $i), retrying in 10s..."
             sleep 10
           done
