@@ -21,10 +21,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Create .env from template
         run: cp .env.example .env
-      - name: Check compose syntax
-        run: docker compose config --quiet
+
+      - name: Check compose syntax and variables
+        run: |
+          docker compose config --quiet 2> compose.log || { cat compose.log; exit 1; }
+          if grep -q "variable is not set" compose.log; then
+            cat compose.log
+            echo "Missing variables in .env.example"
+            exit 1
+          fi
+          echo "docker-compose.yml is valid and all variables are set"
 
   smoke-test:
     name: Smoke test (Postgres + MinIO)
@@ -32,15 +41,26 @@ jobs:
     needs: [lint, validate-compose]
     steps:
       - uses: actions/checkout@v4
+
       - name: Create .env from template
         run: cp .env.example .env
+
+      - name: Pull images (with retries)
+        run: |
+          for i in 1 2 3; do
+            docker compose pull && exit 0
+            echo "Pull failed (attempt $i), retrying in 10s..."
+            sleep 10
+          done
+          exit 1
 
       - name: Start services
         run: docker compose up -d --wait
 
       - name: Postgres has all databases
         run: |
-          dbs=$(docker compose exec -T postgres psql -U platform -d airflow -tAc "SELECT datname FROM pg_database")
+          dbs=$(docker compose exec -T postgres sh -c \
+            'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT datname FROM pg_database"')
           echo "$dbs"
           for db in airflow sales metabase; do
             echo "$dbs" | grep -qx "$db" || { echo "Missing database: $db"; exit 1; }
@@ -52,7 +72,8 @@ jobs:
             curl -sf http://localhost:9000/minio/health/live && echo "MinIO OK" && exit 0
             sleep 2
           done
-          echo "MinIO did not respond"; exit 1
+          echo "MinIO did not respond"
+          exit 1
 
       - name: Show logs on failure
         if: failure()
