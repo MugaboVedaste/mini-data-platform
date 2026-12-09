@@ -55,7 +55,7 @@ jobs:
           exit 1
 
       - name: Start services
-        run: docker compose up -d --wait
+        run: docker compose up -d --wait postgres minio
 
       - name: Postgres has all databases
         run: |
@@ -74,6 +74,20 @@ jobs:
           done
           echo "MinIO did not respond"
           exit 1
+      - name: Create bucket
+        run: |
+          for i in 1 2 3 4 5; do
+            docker compose run --rm minio-init && exit 0
+            echo "Bucket creation failed (attempt $i), retrying..."
+            sleep 3
+          done
+          exit 1
+
+      - name: Bucket exists
+        run: |
+          set -a; . ./.env; set +a
+          docker compose run --rm minio-init ls local | tee buckets.txt
+          grep -q "$MINIO_RAW_BUCKET/" buckets.txt || { echo "Bucket $MINIO_RAW_BUCKET not found"; exit 1; }
 
       - name: Show logs on failure
         if: failure()

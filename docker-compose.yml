@@ -33,7 +33,17 @@ services:
       - minio-data:/data
     networks:
       - platform-net
-
+  minio-init:
+    image: cgr.dev/chainguard/minio-client:latest
+    container_name: mdp-minio-init
+    environment:
+      MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@minio:9000
+    command: mb --ignore-existing local/${MINIO_RAW_BUCKET}
+    depends_on:
+      - minio
+    restart: on-failure
+    networks:
+      - platform-net
 volumes:
   postgres-data:
   minio-data:
