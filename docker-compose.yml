@@ -157,6 +157,21 @@ services:
         condition: service_healthy
     networks:
       - platform-net
+
+  data-generator:
+    build: ./data_generator
+    image: mini-data-platform/data-generator:latest
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_RAW_BUCKET: ${MINIO_RAW_BUCKET}
+    profiles: ["tools"]
+    depends_on:
+      - minio
+    networks:
+      - platform-net
+
 volumes:
   postgres-data:
   minio-data:

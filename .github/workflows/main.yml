@@ -23,6 +23,7 @@ jobs:
       matrix:
         dockerfile:
           - config/airflow/Dockerfile
+          - data_generator/Dockerfile
           - scripts/pre-commit.Dockerfile
     steps:
       - uses: actions/checkout@v4
