@@ -9,10 +9,10 @@ MINIO_SECRET_KEY = os.environ.get("MINIO_SECRET_KEY", "")
 BUCKET = os.environ.get("MINIO_RAW_BUCKET", "sales-raw")
 
 # Folder layout inside the bucket
-INCOMING = "incoming/"  # new raw files from the generator
-STAGING = "staging/"  # cleaned files waiting to be loaded
-REJECTED = "rejected/"  # rows that failed validation, with reasons
-PROCESSED = "processed/"  # raw files that were loaded successfully
+INCOMING = "incoming/"  # landing zone: new files from the generator
+RAW = "raw/"  # original files, exactly as received (kept forever)
+PROCESSED = "processed/"  # cleaned, validated data that was loaded (kept forever)
+REJECTED = "rejected/"  # rows that failed validation, with reasons (kept forever)
 
 # PostgreSQL connection id (created from the AIRFLOW_CONN_SALES_DB env variable)
 POSTGRES_CONN_ID = "sales_db"

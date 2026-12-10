@@ -6,9 +6,12 @@ MinIO (`incoming/*.csv`) -> validate & clean (Pandera) -> PostgreSQL (`sales` da
 1. **create_tables** - make sure the target tables exist
 2. **detect_new_files** - list CSV files waiting in `incoming/`
 3. **validate_and_clean** - per file: check the raw schema, standardise,
-   validate rows; valid rows go to `staging/`, failed rows to `rejected/`
+   validate rows; valid rows go to `processed/`, failed rows to `rejected/`
 4. **load_to_postgres** - per file: upsert valid rows into `sales_orders`
-5. **archive_files** - move raw files to `processed/`, delete staging copies
+5. **archive_raw_files** - move the original files from `incoming/` to `raw/`
+
+Bucket layout: `raw/` (originals), `processed/` (clean), `rejected/` (bad rows)
+are all kept; `incoming/` is only a landing zone and is emptied after loading.
 
 All logic lives in the `sales_etl` package; this file only wires the tasks.
 """
@@ -48,8 +51,8 @@ def sales_pipeline():
         standardized, duplicates_removed = transform.standardize(raw)
         valid, rejected = validation.split_valid_invalid(standardized)
 
-        staging_key = storage.rename_prefix(raw_key, config.INCOMING, config.STAGING)
-        storage.write_csv(transform.finalize(valid), staging_key)
+        processed_key = storage.rename_prefix(raw_key, config.INCOMING, config.PROCESSED)
+        storage.write_csv(transform.finalize(valid), processed_key)
         if not rejected.empty:
             rejected_key = storage.rename_prefix(raw_key, config.INCOMING, config.REJECTED)
             storage.write_csv(rejected, rejected_key)
@@ -61,32 +64,30 @@ def sales_pipeline():
             "rows_valid": len(valid),
         }
         print(f"{raw_key}: {stats}")
-        return {"raw_key": raw_key, "staging_key": staging_key, **stats}
+        return {"raw_key": raw_key, "processed_key": processed_key, **stats}
 
     @task
     def load_to_postgres(file_info: dict) -> dict:
-        df = storage.read_csv(file_info["staging_key"], parse_dates=["order_date"])
+        df = storage.read_csv(file_info["processed_key"], parse_dates=["order_date"])
         source_file = file_info["raw_key"].removeprefix(config.INCOMING)
         loaded = database.load_orders(df, source_file, file_info)
         print(f"Loaded {loaded} rows from {source_file}")
         return file_info
 
     @task
-    def archive_files(file_infos: list[dict]) -> None:
+    def archive_raw_files(file_infos: list[dict]) -> None:
+        """Runs only after every load succeeded, so a failed file stays in incoming/."""
         for info in file_infos:
-            processed_key = storage.rename_prefix(
-                info["raw_key"], config.INCOMING, config.PROCESSED
-            )
-            storage.move(info["raw_key"], processed_key)
-            storage.delete(info["staging_key"])
-            print(f"Archived {info['raw_key']} -> {processed_key}")
+            archive_key = storage.rename_prefix(info["raw_key"], config.INCOMING, config.RAW)
+            storage.move(info["raw_key"], archive_key)
+            print(f"Archived original {info['raw_key']} -> {archive_key}")
 
     new_files = detect_new_files()
     create_tables() >> new_files
 
     cleaned = validate_and_clean.expand(raw_key=new_files)
     loaded = load_to_postgres.expand(file_info=cleaned)
-    archive_files(loaded)
+    archive_raw_files(loaded)
 
 
 sales_pipeline()
