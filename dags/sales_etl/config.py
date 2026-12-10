@@ -9,8 +9,8 @@ MINIO_SECRET_KEY = os.environ.get("MINIO_SECRET_KEY", "")
 BUCKET = os.environ.get("MINIO_RAW_BUCKET", "sales-raw")
 
 # Folder layout inside the bucket
-INCOMING = "incoming/"  # landing zone: new files from the generator
-RAW = "raw/"  # original files, exactly as received (kept forever)
+INCOMING = "incoming/"  # work queue: new files waiting for the DAG (emptied after loading)
+RAW = "raw/"  # permanent copy written by the generator, never changed (kept forever)
 PROCESSED = "processed/"  # cleaned, validated data that was loaded (kept forever)
 REJECTED = "rejected/"  # rows that failed validation, with reasons (kept forever)
 
@@ -46,6 +46,22 @@ TABLE_COLUMNS = [
     "total_amount",
     "payment_method",
     "status",
+]
+
+# Columns written to the rejected_sales table (order matters for the INSERT)
+REJECTED_COLUMNS = [*RAW_COLUMNS, "total_amount", "rejection_reason"]
+
+# Text columns: read as strings so values like "00123" are not turned into numbers
+TEXT_COLUMNS = [
+    "order_id",
+    "customer_id",
+    "customer_name",
+    "region",
+    "product",
+    "category",
+    "payment_method",
+    "status",
+    "rejection_reason",
 ]
 
 # Allowed values

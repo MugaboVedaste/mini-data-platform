@@ -1,4 +1,4 @@
-"""Create tables and load clean sales data into PostgreSQL."""
+"""Create tables and load sales data (valid + rejected) into PostgreSQL."""
 
 import pandas as pd
 from psycopg2.extras import execute_values
@@ -23,6 +23,28 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     loaded_at       TIMESTAMP      NOT NULL DEFAULT now()
 );
 
+-- Rows that failed Pandera validation. Every value column is nullable
+-- because a rejected row can have missing or broken values.
+CREATE TABLE IF NOT EXISTS rejected_sales (
+    id                BIGSERIAL PRIMARY KEY,
+    order_id          TEXT,
+    order_date        TIMESTAMP,
+    customer_id       TEXT,
+    customer_name     TEXT,
+    region            TEXT,
+    product           TEXT,
+    category          TEXT,
+    quantity          NUMERIC,
+    unit_price        NUMERIC,
+    total_amount      NUMERIC,
+    payment_method    TEXT,
+    status            TEXT,
+    rejection_reason  TEXT      NOT NULL,
+    source_file       TEXT      NOT NULL,
+    rejected_at       TIMESTAMP NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_rejected_sales_source_file ON rejected_sales (source_file);
+
 CREATE TABLE IF NOT EXISTS file_load_log (
     source_file         TEXT PRIMARY KEY,
     rows_in             INTEGER   NOT NULL,
@@ -40,6 +62,13 @@ UPSERT_ORDERS_SQL = f"""
 INSERT INTO sales_orders ({", ".join(config.TABLE_COLUMNS)}, source_file)
 VALUES %s
 ON CONFLICT (order_id) DO UPDATE SET {_update_cols}, loaded_at = now()
+"""
+
+# Rejected rows have no reliable key, so a re-run replaces the file's rows
+DELETE_REJECTED_SQL = "DELETE FROM rejected_sales WHERE source_file = %s"
+INSERT_REJECTED_SQL = f"""
+INSERT INTO rejected_sales ({", ".join(config.REJECTED_COLUMNS)}, source_file)
+VALUES %s
 """
 
 UPSERT_LOG_SQL = """
@@ -66,30 +95,43 @@ def create_tables() -> None:
     _hook().run(CREATE_TABLES_SQL)
 
 
-def to_records(df: pd.DataFrame, source_file: str) -> list[tuple]:
-    """DataFrame -> list of tuples with plain Python types for psycopg2."""
-    clean = df[config.TABLE_COLUMNS].astype(object).where(df[config.TABLE_COLUMNS].notna(), None)
+def to_records(df: pd.DataFrame, columns: list[str], source_file: str) -> list[tuple]:
+    """DataFrame -> list of tuples with plain Python types (NaN/NaT -> None) for psycopg2."""
+    subset = df[columns]
+    clean = subset.astype(object).where(subset.notna(), None)
     return [(*row, source_file) for row in clean.values.tolist()]
 
 
-def load_orders(df: pd.DataFrame, source_file: str, stats: dict) -> int:
-    """Upsert orders and record file stats in a single transaction."""
-    rows = to_records(df, source_file)
+def load_file(
+    valid: pd.DataFrame, rejected: pd.DataFrame, source_file: str, stats: dict
+) -> tuple[int, int]:
+    """Load one file's valid orders, rejected rows and stats in a single transaction.
+
+    Returns (rows_loaded, rows_rejected).
+    """
+    order_rows = to_records(valid, config.TABLE_COLUMNS, source_file)
+    rejected_rows = to_records(rejected, config.REJECTED_COLUMNS, source_file)
+
     conn = _hook().get_conn()
     try:
-        with conn, conn.cursor() as cur:  # commit on success, roll back on error
-            if rows:
-                execute_values(cur, UPSERT_ORDERS_SQL, rows)
+        with conn, conn.cursor() as cur:  # commit on success, roll back on any error
+            if order_rows:
+                execute_values(cur, UPSERT_ORDERS_SQL, order_rows)
+
+            cur.execute(DELETE_REJECTED_SQL, (source_file,))
+            if rejected_rows:
+                execute_values(cur, INSERT_REJECTED_SQL, rejected_rows)
+
             cur.execute(
                 UPSERT_LOG_SQL,
                 (
                     source_file,
                     stats["rows_in"],
                     stats["duplicates_removed"],
-                    stats["rows_rejected"],
-                    len(rows),
+                    len(rejected_rows),
+                    len(order_rows),
                 ),
             )
     finally:
         conn.close()
-    return len(rows)
+    return len(order_rows), len(rejected_rows)

@@ -7,7 +7,8 @@ MinIO (`incoming/*.csv`) -> validate & clean (Pandera) -> PostgreSQL (`sales` da
 2. **detect_new_files** - list CSV files waiting in `incoming/`
 3. **validate_and_clean** - per file: check the raw schema, standardise,
    validate rows; valid rows go to `processed/`, failed rows to `rejected/`
-4. **load_to_postgres** - per file: upsert valid rows into `sales_orders`
+4. **load_to_postgres** - per file, in one transaction: upsert valid rows into
+   `sales_orders`, store failed rows in `rejected_sales`, log stats in `file_load_log`
 5. **clear_incoming** - remove loaded files from `incoming/`
 
 Bucket layout:
@@ -21,6 +22,7 @@ All logic lives in the `sales_etl` package; this file only wires the tasks.
 
 from datetime import UTC, datetime, timedelta
 
+import pandas as pd
 from airflow.sdk import dag, task
 from sales_etl import config, database, storage, transform, validation
 
@@ -56,9 +58,11 @@ def sales_pipeline():
 
         processed_key = storage.rename_prefix(incoming_key, config.INCOMING, config.PROCESSED)
         storage.write_csv(transform.finalize(valid), processed_key)
+
+        rejected_key = None
         if not rejected.empty:
             rejected_key = storage.rename_prefix(incoming_key, config.INCOMING, config.REJECTED)
-            storage.write_csv(rejected, rejected_key)
+            storage.write_csv(rejected[config.REJECTED_COLUMNS], rejected_key)
 
         stats = {
             "rows_in": len(raw),
@@ -67,14 +71,28 @@ def sales_pipeline():
             "rows_valid": len(valid),
         }
         print(f"{incoming_key}: {stats}")
-        return {"incoming_key": incoming_key, "processed_key": processed_key, **stats}
+        return {
+            "incoming_key": incoming_key,
+            "processed_key": processed_key,
+            "rejected_key": rejected_key,
+            **stats,
+        }
 
     @task
     def load_to_postgres(file_info: dict) -> dict:
-        df = storage.read_csv(file_info["processed_key"], parse_dates=["order_date"])
+        read_opts = {
+            "parse_dates": ["order_date"],
+            "dtype": dict.fromkeys(config.TEXT_COLUMNS, str),
+        }
+        valid = storage.read_csv(file_info["processed_key"], **read_opts)
+        if file_info["rejected_key"]:
+            rejected = storage.read_csv(file_info["rejected_key"], **read_opts)
+        else:
+            rejected = pd.DataFrame(columns=config.REJECTED_COLUMNS)
+
         source_file = file_info["incoming_key"].removeprefix(config.INCOMING)
-        loaded = database.load_orders(df, source_file, file_info)
-        print(f"Loaded {loaded} rows from {source_file}")
+        loaded, rejected_count = database.load_file(valid, rejected, source_file, file_info)
+        print(f"{source_file}: loaded {loaded} rows, stored {rejected_count} rejected rows")
         return file_info
 
     @task
