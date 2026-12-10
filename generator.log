@@ -1,0 +1,45 @@
+nohup: ignoring input
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-149fad57e1a2 Creating
+ Container mini-data-platform-data-generator-run-149fad57e1a2 Created
+Uploaded s3://sales-raw/incoming/sales_20261210_110100_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-94dabd9c77bc Creating
+ Container mini-data-platform-data-generator-run-94dabd9c77bc Created
+Uploaded s3://sales-raw/incoming/sales_20261210_134454_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-78e63bf81e45 Creating
+ Container mini-data-platform-data-generator-run-78e63bf81e45 Created
+Uploaded s3://sales-raw/incoming/sales_20261210_134659_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-12a0e6e04c61 Creating
+ Container mini-data-platform-data-generator-run-12a0e6e04c61 Created
+Uploaded s3://sales-raw/incoming/sales_20261210_134901_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-638d944d65be Creating
+ Container mini-data-platform-data-generator-run-638d944d65be Created
+Uploaded s3://sales-raw/incoming/sales_20261210_190740_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-0e2d56c41aae Creating
+ Container mini-data-platform-data-generator-run-0e2d56c41aae Created
+Uploaded s3://sales-raw/incoming/sales_20261210_190942_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-253e8bea1e47 Creating
+ Container mini-data-platform-data-generator-run-253e8bea1e47 Created
+Uploaded s3://sales-raw/incoming/sales_20261210_191145_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-cb2c4ad5a185 Creating
+ Container mini-data-platform-data-generator-run-cb2c4ad5a185 Created
+Uploaded s3://sales-raw/incoming/sales_20261210_191347_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-31178ecca8df Creating
+ Container mini-data-platform-data-generator-run-31178ecca8df Created
+Uploaded s3://sales-raw/incoming/sales_20261210_191549_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-57ae18719475 Creating
+ Container mini-data-platform-data-generator-run-57ae18719475 Created
+Uploaded s3://sales-raw/incoming/sales_20261210_191752_01.csv
+ Container mdp-minio Running
+ Container mini-data-platform-data-generator-run-1ef026543d47 Creating
+ Container mini-data-platform-data-generator-run-1ef026543d47 Created
+Uploaded s3://sales-raw/incoming/sales_20261210_191954_01.csv

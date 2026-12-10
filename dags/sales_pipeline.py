@@ -8,10 +8,13 @@ MinIO (`incoming/*.csv`) -> validate & clean (Pandera) -> PostgreSQL (`sales` da
 3. **validate_and_clean** - per file: check the raw schema, standardise,
    validate rows; valid rows go to `processed/`, failed rows to `rejected/`
 4. **load_to_postgres** - per file: upsert valid rows into `sales_orders`
-5. **archive_raw_files** - move the original files from `incoming/` to `raw/`
+5. **clear_incoming** - remove loaded files from `incoming/`
 
-Bucket layout: `raw/` (originals), `processed/` (clean), `rejected/` (bad rows)
-are all kept; `incoming/` is only a landing zone and is emptied after loading.
+Bucket layout:
+- `raw/`       permanent copy of every file, written by the generator (never touched)
+- `incoming/`  work queue for this DAG (emptied after a successful load)
+- `processed/` cleaned, validated data (kept)
+- `rejected/`  rows that failed validation, with reasons (kept)
 
 All logic lives in the `sales_etl` package; this file only wires the tasks.
 """
@@ -44,17 +47,17 @@ def sales_pipeline():
         return keys
 
     @task
-    def validate_and_clean(raw_key: str) -> dict:
-        raw = storage.read_csv(raw_key, dtype=str, keep_default_na=False)
+    def validate_and_clean(incoming_key: str) -> dict:
+        raw = storage.read_csv(incoming_key, dtype=str, keep_default_na=False)
         validation.validate_raw(raw)
 
         standardized, duplicates_removed = transform.standardize(raw)
         valid, rejected = validation.split_valid_invalid(standardized)
 
-        processed_key = storage.rename_prefix(raw_key, config.INCOMING, config.PROCESSED)
+        processed_key = storage.rename_prefix(incoming_key, config.INCOMING, config.PROCESSED)
         storage.write_csv(transform.finalize(valid), processed_key)
         if not rejected.empty:
-            rejected_key = storage.rename_prefix(raw_key, config.INCOMING, config.REJECTED)
+            rejected_key = storage.rename_prefix(incoming_key, config.INCOMING, config.REJECTED)
             storage.write_csv(rejected, rejected_key)
 
         stats = {
@@ -63,31 +66,33 @@ def sales_pipeline():
             "rows_rejected": len(rejected),
             "rows_valid": len(valid),
         }
-        print(f"{raw_key}: {stats}")
-        return {"raw_key": raw_key, "processed_key": processed_key, **stats}
+        print(f"{incoming_key}: {stats}")
+        return {"incoming_key": incoming_key, "processed_key": processed_key, **stats}
 
     @task
     def load_to_postgres(file_info: dict) -> dict:
         df = storage.read_csv(file_info["processed_key"], parse_dates=["order_date"])
-        source_file = file_info["raw_key"].removeprefix(config.INCOMING)
+        source_file = file_info["incoming_key"].removeprefix(config.INCOMING)
         loaded = database.load_orders(df, source_file, file_info)
         print(f"Loaded {loaded} rows from {source_file}")
         return file_info
 
     @task
-    def archive_raw_files(file_infos: list[dict]) -> None:
-        """Runs only after every load succeeded, so a failed file stays in incoming/."""
+    def clear_incoming(file_infos: list[dict]) -> None:
+        """Runs only after every load succeeded, so a failed file stays in incoming/.
+
+        The original is already safe in raw/ (written by the generator).
+        """
         for info in file_infos:
-            archive_key = storage.rename_prefix(info["raw_key"], config.INCOMING, config.RAW)
-            storage.move(info["raw_key"], archive_key)
-            print(f"Archived original {info['raw_key']} -> {archive_key}")
+            storage.delete(info["incoming_key"])
+            print(f"Removed {info['incoming_key']} from the queue")
 
     new_files = detect_new_files()
     create_tables() >> new_files
 
-    cleaned = validate_and_clean.expand(raw_key=new_files)
+    cleaned = validate_and_clean.expand(incoming_key=new_files)
     loaded = load_to_postgres.expand(file_info=cleaned)
-    archive_raw_files(loaded)
+    clear_incoming(loaded)
 
 
 sales_pipeline()

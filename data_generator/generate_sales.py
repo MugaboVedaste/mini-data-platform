@@ -235,7 +235,8 @@ def main() -> int:
             path.write_text(body, encoding="utf-8")
             print(f"Wrote {path} ({len(rows)} rows)")
         else:
-            upload_to_minio(f"incoming/{filename}", body)
+            upload_to_minio(f"raw/{filename}", body)  # permanent copy
+            upload_to_minio(f"incoming/{filename}", body)  # queue for the DAG
 
     return 0
 
