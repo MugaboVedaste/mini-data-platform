@@ -16,6 +16,21 @@ jobs:
           python-version: "3.12"
       - uses: pre-commit/action@v3.0.1
 
+  lint-dockerfiles:
+    name: Lint Dockerfiles (hadolint)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dockerfile:
+          - config/airflow/Dockerfile
+          - scripts/pre-commit.Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: ${{ matrix.dockerfile }}
+          failure-threshold: error
+
   validate-compose:
     name: Validate docker-compose
     runs-on: ubuntu-latest
@@ -36,9 +51,9 @@ jobs:
           echo "docker-compose.yml is valid and all variables are set"
 
   smoke-test:
-    name: Smoke test (Postgres + MinIO)
+    name: Smoke test (full stack)
     runs-on: ubuntu-latest
-    needs: [lint, validate-compose]
+    needs: [lint, lint-dockerfiles, validate-compose]
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +69,11 @@ jobs:
           done
           exit 1
 
-      - name: Start services
+      - name: Build Airflow image
+        run: docker compose build
+
+      # --- Storage layer ---
+      - name: Start Postgres and MinIO
         run: docker compose up -d --wait postgres minio
 
       - name: Postgres has all databases
@@ -74,6 +93,7 @@ jobs:
           done
           echo "MinIO did not respond"
           exit 1
+
       - name: Create bucket
         run: |
           for i in 1 2 3 4 5; do
@@ -88,6 +108,33 @@ jobs:
           set -a; . ./.env; set +a
           docker compose run --rm minio-init ls local | tee buckets.txt
           grep -q "$MINIO_RAW_BUCKET/" buckets.txt || { echo "Bucket $MINIO_RAW_BUCKET not found"; exit 1; }
+
+      # --- Processing + BI layer ---
+      - name: Initialise Airflow (DB migration + admin user)
+        run: docker compose run --rm airflow-init
+
+      - name: Start Airflow and Metabase
+        run: |
+          docker compose up -d --wait --wait-timeout 300 --no-deps \
+            airflow-apiserver airflow-scheduler airflow-dag-processor metabase
+
+      - name: Airflow is healthy
+        run: |
+          curl -sf http://localhost:8080/api/v2/monitor/health | tee health.json
+          echo
+          jq -e '.metadatabase.status == "healthy" and .scheduler.status == "healthy"' health.json
+
+      - name: Airflow can reach MinIO and Postgres
+        run: |
+          docker compose exec -T airflow-scheduler \
+            curl -sf -o /dev/null http://minio:9000/minio/health/live && echo "Airflow -> MinIO OK"
+          docker compose exec -T airflow-scheduler airflow db check && echo "Airflow -> Postgres OK"
+
+      - name: Metabase is healthy
+        run: |
+          curl -sf http://localhost:3000/api/health | tee mb.json
+          echo
+          jq -e '.status == "ok"' mb.json
 
       - name: Show logs on failure
         if: failure()
