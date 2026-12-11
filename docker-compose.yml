@@ -1,7 +1,7 @@
 x-airflow-common: &airflow-common
   build:
     context: ./config/airflow
-  image: mini-data-platform/airflow:3.1.8
+  image: ${AIRFLOW_IMAGE:-mini-data-platform/airflow:3.1.8}
   user: "${AIRFLOW_UID:-50000}:0"
   environment: &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
@@ -167,7 +167,7 @@ services:
 
   data-generator:
     build: ./data_generator
-    image: mini-data-platform/data-generator:latest
+    image: ${GENERATOR_IMAGE:-mini-data-platform/data-generator:latest}
     environment:
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}

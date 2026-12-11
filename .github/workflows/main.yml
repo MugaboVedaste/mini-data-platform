@@ -52,6 +52,13 @@ jobs:
             echo "Missing variables in .env.example"
             exit 1
           fi
+          images=$(
+            AIRFLOW_IMAGE=ghcr.io/example/mdp-airflow:test \
+            GENERATOR_IMAGE=ghcr.io/example/mdp-data-generator:test \
+              docker compose --profile tools config --images
+          )
+          grep -Fxq "ghcr.io/example/mdp-airflow:test" <<< "$images"
+          grep -Fxq "ghcr.io/example/mdp-data-generator:test" <<< "$images"
           echo "docker-compose.yml is valid and all variables are set"
 
   unit-tests:
