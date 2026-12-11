@@ -201,6 +201,11 @@ PostgreSQL, host `postgres`, port `5432`, database `sales`, and the credentials 
 - KPIs: Data Quality Rate %, Total Rejected Rows, Files Processed
 - Loaded vs Rejected vs Duplicates per Day (stacked bar)
 - Top Rejection Reasons, Files Processed (table), Latest Rejected Rows (table)
+### Screenshots
+
+- [Sales Overview dashboard](docs/sales-overview.png)
+- [Data Quality dashboard](docs/data-quality.png)
+- [Airflow DAG graph](docs/airflow-dag.png)
 
 ---
 
