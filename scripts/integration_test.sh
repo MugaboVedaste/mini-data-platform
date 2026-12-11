@@ -20,6 +20,11 @@ METABASE_URL="http://localhost:3000"
 MB_EMAIL="${METABASE_ADMIN_EMAIL:-ci-admin@example.com}"
 MB_PASSWORD="${METABASE_ADMIN_PASSWORD:-Ci-Test-Passw0rd-2026}"
 
+# Use jq from Docker if it is not installed (e.g. Git Bash on Windows)
+if ! command -v jq > /dev/null 2>&1; then
+  jq() { MSYS_NO_PATHCONV=1 docker run --rm -i ghcr.io/jqlang/jq:latest "$@"; }
+fi
+
 step() { echo; echo "==> $*"; }
 pass() { echo "    OK: $*"; }
 fail() { echo "    FAIL: $*" >&2; exit 1; }
@@ -62,8 +67,9 @@ done
 [ "$found" = "1" ] || fail "$DAG_ID was never parsed (check the dag-processor logs)"
 pass "$DAG_ID is registered"
 
-docker compose exec -T airflow-scheduler airflow dags unpause "$DAG_ID" > /dev/null
-docker compose exec -T airflow-scheduler airflow dags trigger "$DAG_ID" --run-id "$RUN_ID" > /dev/null
+docker compose exec -T airflow-scheduler airflow dags unpause "$DAG_ID" > /dev/null 2>&1
+docker compose exec -T airflow-scheduler airflow dags trigger "$DAG_ID" --run-id "$RUN_ID" \
+  > /dev/null 2>&1 || fail "could not trigger $DAG_ID"
 pass "triggered run $RUN_ID"
 
 state=""
