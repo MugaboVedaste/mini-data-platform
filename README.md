@@ -4,8 +4,8 @@ An end-to-end data platform that runs entirely on **Docker Compose** and covers 
 lifecycle: **collection → processing → storage → visualization**.
 
 Synthetic sales orders are uploaded to **MinIO**, validated and cleaned by an **Apache Airflow**
-pipeline (with **Pandera** data contracts), stored in **PostgreSQL**, and explored in **Metabase**
-dashboards. Every push is linted, unit-tested and verified end to end in **GitHub Actions**, and
+pipeline (with **Pandera** data contracts and email alerts), stored in **PostgreSQL**, and explored
+in **Metabase** dashboards. Every push is linted, unit-tested and verified end to end in **GitHub Actions**, and
 every change on `main` is published and deployed to a test environment.
 
 ---
@@ -150,6 +150,7 @@ Design choices:
 | `sales_etl/transform.py` | Standardisation: trim, normalise case, strip `$`, parse dates, deduplicate |
 | `sales_etl/validation.py` | Applies the schemas and splits rows into valid and rejected |
 | `sales_etl/database.py` | Table DDL and transactional loading |
+| `sales_etl/alerts.py` | Email alerts for task failures and high reject rates |
 
 ### Data quality (Pandera)
 
@@ -182,6 +183,46 @@ quarantined with a reason such as `quantity: greater_than(0)`.
 | `rejected_sales` | Rows that failed validation; all value columns nullable, plus `rejection_reason`, `source_file`, `rejected_at` |
 | `file_load_log` | One row per file: `rows_in`, `duplicates_removed`, `rows_rejected`, `rows_loaded`, `loaded_at` |
 
+### Alerts (email)
+
+The pipeline sends email alerts through Gmail (or any SMTP server with STARTTLS):
+
+| Alert | When | What happens to the data |
+| :--- | :--- | :--- |
+| **Task failed** | A task fails after all its retries (2) | The file stays in `incoming/` and is retried on the next run |
+| **High reject rate** | More than `ALERT_REJECT_RATE` (default 20%) of a file's rows fail validation, after duplicates are removed | Valid rows are still loaded; rejected rows are in `rejected/` and `rejected_sales` |
+
+The task-failure email includes the DAG, task, run, error and a link to the task logs.
+
+Setup:
+
+1. Turn on 2-Step Verification for the Gmail account, then create an **App Password** at
+   https://myaccount.google.com/apppasswords
+2. Add to `.env`:
+
+   ```env
+   SMTP_USER=yourname@gmail.com
+   SMTP_PASSWORD=your16charapppassword
+   ALERT_EMAIL_TO=yourname@gmail.com
+   ALERT_REJECT_RATE=0.2
+   ```
+
+3. Restart Airflow: `docker compose up -d`
+
+If these settings are empty (as in CI), alerts are only written to the task logs. A failed email
+never fails the pipeline.
+
+To test:
+
+```bash
+# High reject rate: about 30% of rows get rejected
+docker compose run --rm data-generator --rows 300 --dirty-rate 0.9
+
+# Task failure: a file with no expected columns (remove it afterwards)
+printf 'a,b\n1,2\n' | docker compose run --rm -T minio-init pipe local/sales-raw/incoming/broken.csv
+docker compose run --rm minio-init rm local/sales-raw/incoming/broken.csv
+```
+
 ---
 
 ## Dashboards (Metabase)
@@ -201,6 +242,7 @@ PostgreSQL, host `postgres`, port `5432`, database `sales`, and the credentials 
 - KPIs: Data Quality Rate %, Total Rejected Rows, Files Processed
 - Loaded vs Rejected vs Duplicates per Day (stacked bar)
 - Top Rejection Reasons, Files Processed (table), Latest Rejected Rows (table)
+
 ### Screenshots
 
 - [Sales Overview dashboard](docs/sales-overview.png)
@@ -225,7 +267,7 @@ unit-tests ───────┘                       (main only)       (mai
 | `lint` | pre-commit hooks: whitespace, line endings, YAML (yamllint), Python (ruff) |
 | `lint-dockerfiles` | hadolint on every Dockerfile |
 | `validate-compose` | `docker compose config` syntax, and every variable set in `.env.example` |
-| `unit-tests` | pytest on the cleaning and Pandera validation logic |
+| `unit-tests` | pytest on the cleaning, Pandera validation and alert logic |
 | `integration-test` | Builds the images, starts the full stack (`scripts/start_stack.sh`) and runs the **data-flow test** (`scripts/integration_test.sh`) |
 | `publish-images` | Pushes `mdp-airflow` and `mdp-data-generator` to GitHub Container Registry, tagged with the commit SHA and `latest` |
 | `deploy-test` | Deploys the **published** images to the `test` environment, then runs the data-flow test against them |
@@ -304,7 +346,7 @@ docker compose up -d --build               # rebuild after changing a Dockerfile
 │   ├── .airflowignore           # Keeps Airflow from parsing sales_etl/ as DAGs
 │   ├── sales_pipeline.py        # The DAG (task wiring only)
 │   └── sales_etl/               # Pipeline logic: config, storage, schemas, transform,
-│                                #   validation, database
+│                                #   validation, database, alerts
 ├── data_generator/              # Synthetic sales data generator (Dockerfile, script)
 ├── scripts/
 │   ├── start_stack.sh           # Start the platform in order and wait for health
@@ -312,7 +354,8 @@ docker compose up -d --build               # rebuild after changing a Dockerfile
 │   ├── pre-commit-docker.sh     # Run pre-commit inside Docker
 │   ├── pre-commit.Dockerfile    # Image for the pre-commit hooks
 │   └── commit.sh                # Stage, run hooks, commit
-├── tests/                       # pytest unit tests (no Docker needed)
+├── docs/                        # Dashboard and Airflow screenshots
+├── tests/                       # pytest unit tests: transform, validation, alerts
 ├── docker-compose.yml           # Platform orchestration
 ├── .env.example                 # Template for .env (copy it; never commit .env)
 ├── .pre-commit-config.yaml      # Hook definitions
@@ -337,6 +380,9 @@ All settings live in `.env` (copied from `.env.example`):
 | `AIRFLOW_UID` | User the Airflow containers run as (default `50000`) |
 | `AIRFLOW_ADMIN_USER`, `AIRFLOW_ADMIN_PASSWORD` | Airflow UI login |
 | `AIRFLOW_JWT_SECRET`, `AIRFLOW_API_SECRET_KEY` | Long random strings, identical for all Airflow services |
+| `SMTP_USER`, `SMTP_PASSWORD` | Gmail address and App Password used to send alerts (optional) |
+| `ALERT_EMAIL_TO` | Who receives alerts; comma-separated for several people |
+| `ALERT_REJECT_RATE` | Reject-rate threshold for alerts (default `0.2` = 20%) |
 | `AIRFLOW_IMAGE`, `GENERATOR_IMAGE` | Optional: use published images instead of local builds (set by the deploy job) |
 
 ---
@@ -353,6 +399,8 @@ All settings live in `.env` (copied from `.env.example`):
 | Empty folders disappear in MinIO | Normal: S3 has no real folders, only prefixes of object names |
 | Commit blocked by the hook | The hook fixed files; run `git add` again (or use `scripts/commit.sh`) |
 | `docker compose exec` prints nothing in Git Bash | Add `-T` (or use `winpty` for interactive shells) |
+| No alert emails | Check the task log for `[alerts]` lines; make sure `SMTP_PASSWORD` is a Gmail **App Password**, not your normal password |
+| A broken file fails every run | Remove it from `incoming/` (it is still in `raw/` if it came from the generator) |
 
 ---
 
