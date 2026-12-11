@@ -14,6 +14,15 @@ RAW = "raw/"  # permanent copy written by the generator, never changed (kept for
 PROCESSED = "processed/"  # cleaned, validated data that was loaded (kept forever)
 REJECTED = "rejected/"  # rows that failed validation, with reasons (kept forever)
 
+# Email alerts (optional; alerts are skipped when these are empty)
+SMTP_HOST = os.environ.get("SMTP_HOST") or "smtp.gmail.com"
+SMTP_PORT = int(os.environ.get("SMTP_PORT") or 587)
+SMTP_USER = os.environ.get("SMTP_USER", "")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+ALERT_EMAIL_TO = os.environ.get("ALERT_EMAIL_TO", "")
+ALERT_REJECT_RATE = float(os.environ.get("ALERT_REJECT_RATE") or 0.2)  # 0.2 = 20%
+AIRFLOW_BASE_URL = os.environ.get("AIRFLOW_BASE_URL") or "http://localhost:8080"
+
 # PostgreSQL connection id (created from the AIRFLOW_CONN_SALES_DB env variable)
 POSTGRES_CONN_ID = "sales_db"
 

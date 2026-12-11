@@ -17,6 +17,9 @@ Bucket layout:
 - `processed/` cleaned, validated data (kept)
 - `rejected/`  rows that failed validation, with reasons (kept)
 
+Alerts (email): a task fails after all retries, or a file's reject rate is above
+`ALERT_REJECT_RATE`. See `sales_etl/alerts.py`.
+
 All logic lives in the `sales_etl` package; this file only wires the tasks.
 """
 
@@ -24,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 from airflow.sdk import dag, task
-from sales_etl import config, database, storage, transform, validation
+from sales_etl import alerts, config, database, storage, transform, validation
 
 
 @dag(
@@ -33,7 +36,11 @@ from sales_etl import config, database, storage, transform, validation
     start_date=datetime(2026, 1, 1, tzinfo=UTC),
     catchup=False,
     max_active_runs=1,
-    default_args={"retries": 2, "retry_delay": timedelta(minutes=1)},
+    default_args={
+        "retries": 2,
+        "retry_delay": timedelta(minutes=1),
+        "on_failure_callback": alerts.task_failure_alert,  # email after the last retry
+    },
     tags=["sales", "minio", "postgres", "pandera"],
     doc_md=__doc__,
 )
@@ -70,7 +77,8 @@ def sales_pipeline():
             "rows_rejected": len(rejected),
             "rows_valid": len(valid),
         }
-        print(f"{incoming_key}: {stats}")
+        rate = alerts.check_reject_rate(incoming_key, stats)  # emails if above threshold
+        print(f"{incoming_key}: {stats}, reject rate {rate:.1%}")
         return {
             "incoming_key": incoming_key,
             "processed_key": processed_key,

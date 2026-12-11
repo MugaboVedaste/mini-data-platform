@@ -18,6 +18,10 @@ x-airflow-common: &airflow-common
     MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
     MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
     MINIO_RAW_BUCKET: ${MINIO_RAW_BUCKET}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+    ALERT_REJECT_RATE: ${ALERT_REJECT_RATE:-0.2}
 
   volumes:
     - ./dags:/opt/airflow/dags
