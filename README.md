@@ -1,5 +1,7 @@
 # Mini Data Platform (Dockerized)
 
+[![CI/CD](https://github.com/MugaboVedaste/mini-data-platform/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/MugaboVedaste/mini-data-platform/actions/workflows/main.yml)
+
 An end-to-end data platform that runs entirely on **Docker Compose** and covers the full data
 lifecycle: **collection → processing → storage → visualization**.
 
@@ -280,6 +282,38 @@ unit-tests ───────┘                       (main only)       (mai
 4. **MinIO:** file cleared from `incoming/`, present in `processed/`, `rejected/` and `raw/`
 5. **Metabase API:** connects Metabase to `sales` and runs a query through Metabase that must
    return the same row count
+
+### Proof of runs
+
+Development happens on the `main` branch, and **every push to `main` runs the full pipeline**.
+The badge at the top of this README shows the result of the latest run.
+
+| What | Where |
+| :--- | :--- |
+| All workflow runs (one per push) | [Actions → CI/CD](https://github.com/MugaboVedaste/mini-data-platform/actions/workflows/main.yml) |
+| Test deployments | [Deployments → test](https://github.com/MugaboVedaste/mini-data-platform/deployments) |
+| Published images | [Packages](https://github.com/MugaboVedaste?tab=packages&repo_name=mini-data-platform) |
+
+Screenshots:
+
+- [Workflow run history: every push passing](docs/ci-runs.png)
+- [One run: all 7 jobs green, in order](docs/ci-pipeline-graph.png)
+- [Test deployment history](docs/deployments.png)
+
+### Quality gate: nothing is deployed unless every test passes
+
+The jobs are chained with `needs:`, so each stage only starts when the previous one succeeded:
+
+```
+lint + lint-dockerfiles + validate-compose + unit-tests
+        └─> integration-test
+                └─> publish-images
+                        └─> deploy-test
+```
+
+If any lint, unit or integration check fails, the run stops: **no images are published and
+nothing is deployed**. Only commits that passed every check become a release in GitHub Container
+Registry and a deployment in the `test` environment.
 
 The `test` environment is a temporary GitHub-hosted machine: it proves each release works and is
 removed afterwards. To run the data-flow test locally against a running stack (with your Metabase
